@@ -1,36 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Fourth
 
-## Getting Started
+Fill this week's padel game without the WhatsApp chaos. Organizers propose a game, share one link in
+the group, and friends tap **I'm in** with just their name. Spots fill in order, extras wait on the
+bench, and when someone drops the next person is moved in automatically.
 
-First, run the development server:
+Web app (installable PWA): Next.js 16 + Supabase (Postgres, auth, realtime) + Vercel.
+
+## Run it locally
+
+Needs Node 22, pnpm and Docker.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+pnpm db:start                 # local Supabase in Docker; prints the URL and publishable key
+cp .env.example .env.local    # paste the URL and publishable key
+pnpm dev                      # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Sign-in emails go to the local inbox at http://127.0.0.1:54324.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Checks
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test        # unit tests (vitest)
+pnpm build && pnpm start &
+pnpm e2e         # end-to-end (Playwright), needs the local Supabase running
+```
 
-## Learn More
+## Deploy
 
-To learn more about Next.js, take a look at the following resources:
+1. Create a Supabase project. In **Authentication → Sign In / Providers**, turn on **Anonymous sign-ins**
+   (guests join with just a name). In **URL Configuration**, set the site URL to the production URL and
+   add `https://<your-domain>/**` to the redirect URLs.
+2. Apply the schema and seed: `supabase link --project-ref <ref>`, then `supabase db push` and run
+   `supabase/seed.sql` in the SQL editor (or connect the Supabase GitHub integration).
+3. Import this repo in Vercel and set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   and `NEXT_PUBLIC_SITE_URL` (or install the Supabase integration from the Vercel Marketplace, which sets
+   the Supabase variables for you).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Never commit keys. `.env*` files are git-ignored except `.env.example`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## How it works
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `supabase/migrations/` holds the whole data model. Business rules live in Postgres functions
+  (`create_game`, `respond_to_game`, `join_group`, …) and every table has row-level security, so the
+  browser can only see groups you belong to.
+- A game's roster is a queue: `game_participants` rows ordered by `queued_at`. The first `spots` people
+  with status `in` are confirmed; the rest are the bench. Backfill needs no extra code.
+- Public previews for links (`group_preview`, `game_preview`) expose only what a WhatsApp link card needs.
+- Game pages listen to Supabase Realtime and refresh when anyone answers.
