@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { continueAsGuest, saveName, sendMagicLink } from "@/app/actions";
+import { continueAsGuest, saveName, savePayNote, sendMagicLink } from "@/app/actions";
 import { Button, ErrorNote, Field, inputClass } from "@/components/ui";
 
 export function MagicLinkForm({ next = "/" }: { next?: string }) {
@@ -48,6 +48,23 @@ export function NameForm({ next, current }: { next: string; current?: string }) 
       <ErrorNote message={state?.error} />
       <Button type="submit" disabled={pending} className="w-full">
         Continue
+      </Button>
+    </form>
+  );
+}
+
+export function PayNoteForm({ groupId, current }: { groupId: string; current: string }) {
+  const [state, action, pending] = useActionState(savePayNote, undefined);
+  return (
+    <form action={action} className="space-y-3">
+      <input type="hidden" name="group_id" value={groupId} />
+      <Field label="Payment details" hint="Shown on each game's cost split, e.g. Venmo @jon or Zelle 305-555-0100.">
+        <input name="pay_note" maxLength={80} defaultValue={current} className={inputClass} />
+      </Field>
+      <ErrorNote message={state?.error} />
+      {state?.ok && <p className="text-[15px] text-accent">{state.ok}</p>}
+      <Button type="submit" variant="secondary" disabled={pending}>
+        {pending ? "Saving…" : "Save"}
       </Button>
     </form>
   );

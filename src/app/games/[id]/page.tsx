@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cancelGame } from "@/app/actions";
+import { cancelGame, repeatGame, setPaid, setRepeatWeekly } from "@/app/actions";
 import { GuestForm } from "@/components/forms";
+import { PushToggle } from "@/components/push";
 import { ShareLink } from "@/components/share";
 import { Card, PageTitle, Seats } from "@/components/ui";
 import { gameHeadline, type GamePreview } from "@/lib/game";
-import { hasStarted } from "@/lib/time";
+import { formatPrice, hasStarted } from "@/lib/time";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { LiveRefresh, MarkBookedForm, RespondButtons } from "./live";
 
@@ -38,8 +39,8 @@ export default async function GamePage({ params, searchParams }: PageProps<"/gam
   // Members get the full roster; everyone else sees the public preview.
   const [{ data: game }, { data: roster }] = user
     ? await Promise.all([
-        supabase.from("games").select("group_id, organizer_id, notes, court_label, clubs(playtomic_url)").eq("id", id).maybeSingle(),
-        supabase.from("game_roster").select("user_id, display_name, status, position, confirmed").eq("game_id", id).order("position"),
+        supabase.from("games").select("group_id, organizer_id, notes, court_label, price_cents, repeats_weekly, previous_game_id, clubs(playtomic_url), groups(pay_note)").eq("id", id).maybeSingle(),
+        supabase.from("game_roster").select("user_id, display_name, status, position, confirmed, paid_at").eq("game_id", id).order("position"),
       ])
     : [{ data: null }, { data: null }];
 
@@ -52,6 +53,10 @@ export default async function GamePage({ params, searchParams }: PageProps<"/gam
   const playtomic = (game?.clubs as unknown as { playtomic_url: string | null } | null)?.playtomic_url;
   const closed = g.status !== "open";
   const started = hasStarted(g.starts_at);
+  const payNote = (game?.groups as unknown as { pay_note: string | null } | null)?.pay_note;
+  const price = formatPrice(game?.price_cents);
+  const confirmed = (roster ?? []).filter((r) => r.confirmed);
+  const paidCount = confirmed.filter((r) => r.paid_at).length;
 
   return (
     <>
@@ -120,6 +125,65 @@ export default async function GamePage({ params, searchParams }: PageProps<"/gam
           </div>
         )}
       </Card>
+
+      {game && !closed && (myState === "in" || myState === "bench") && (
+        <section className="mt-6 space-y-3">
+          <PushToggle />
+          <a href={`/games/${id}/calendar`} className="inline-flex text-[15px] underline underline-offset-4">
+            Add to calendar
+          </a>
+        </section>
+      )}
+
+      {game && price && confirmed.length > 0 && g.status !== "cancelled" && (
+        <section className="mt-8">
+          <h2 className="mb-3 text-[13px] uppercase tracking-[0.12em] text-muted">Cost split</h2>
+          <Card>
+            <p className="text-[17px]">
+              {price} each · <span className="tabular">{paidCount} of {confirmed.length}</span> paid
+            </p>
+            {payNote && <p className="mt-1 text-[15px] text-muted">Pay the organizer: {payNote}</p>}
+            <ul className="mt-4 divide-y divide-line">
+              {confirmed.map((r) => {
+                const canToggle = isOrganizer || r.user_id === user?.id;
+                return (
+                  <li key={r.user_id} className="flex min-h-11 items-center justify-between gap-3 py-1">
+                    <span>{r.display_name}</span>
+                    {canToggle ? (
+                      <form action={setPaid.bind(null, id, r.user_id, !r.paid_at)}>
+                        <button className={`min-h-11 rounded-full px-4 text-[15px] ${r.paid_at ? "text-accent" : "border border-line"}`}>
+                          {r.paid_at ? "Paid ✓" : r.user_id === user?.id ? "I've paid" : "Mark paid"}
+                        </button>
+                      </form>
+                    ) : (
+                      <span className={`text-[15px] ${r.paid_at ? "text-accent" : "text-muted"}`}>{r.paid_at ? "Paid ✓" : "Not yet"}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        </section>
+      )}
+
+      {isOrganizer && g.status !== "cancelled" && (
+        <section className="mt-8">
+          <h2 className="mb-3 text-[13px] uppercase tracking-[0.12em] text-muted">Every week</h2>
+          <div className="space-y-3">
+            <form action={setRepeatWeekly.bind(null, id, !game?.repeats_weekly)}>
+              <button className="text-left text-[15px]">
+                <span className="mr-2 inline-block w-5">{game?.repeats_weekly ? "☑" : "☐"}</span>
+                Post this game again automatically every week
+              </button>
+            </form>
+            <form action={repeatGame.bind(null, id)}>
+              <button className="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-5 text-[15px] font-medium">
+                Same time next week
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
 
       {isOrganizer && !closed && (
         <section className="mt-8 space-y-6">

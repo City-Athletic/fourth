@@ -82,6 +82,34 @@ test("organizer fills a game from a WhatsApp link, and the bench backfills a dro
   const og = await page.request.get(`${gameUrl}/opengraph-image`);
   expect(og.status()).toBe(200);
   expect(og.headers()["content-type"]).toContain("image/png");
+
+  // Add to calendar.
+  const ics = await page.request.get(`${gameUrl}/calendar`);
+  expect(ics.status()).toBe(200);
+  expect(await ics.text()).toContain("BEGIN:VEVENT");
+
+  // Cost split: Sam marks themself paid, the organizer sees it.
+  await sam.reload();
+  await expect(sam.getByText("$32 each · 0 of 4 paid")).toBeVisible();
+  await sam.getByRole("button", { name: "I've paid" }).click();
+  await expect(sam.getByText("$32 each · 1 of 4 paid")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("$32 each · 1 of 4 paid")).toBeVisible();
+
+  // Organizer removes Ana from the group.
+  await page.getByRole("link", { name: "Back to Thursday Crew" }).click();
+  await expect(page.getByText("Ana Lopez")).toBeVisible();
+  const anaRow = page.getByRole("listitem").filter({ hasText: "Ana Lopez" });
+  await anaRow.getByText("Remove", { exact: true }).click();
+  await anaRow.getByRole("button", { name: "Remove Ana Lopez?" }).click();
+  await expect(page.getByText("Ana Lopez")).toHaveCount(0);
+
+  // Same time next week.
+  await page.goto(gameUrl);
+  await page.getByRole("button", { name: "Same time next week" }).click();
+  await expect(page.getByText("Your game is ready")).toBeVisible();
+  expect(page.url()).not.toContain(gameUrl.split("/").pop()!);
+  await expect(page.getByText("3 spots left")).toBeVisible();
 });
 
 test("group invite link lets a guest join with just a name", async ({ page }) => {

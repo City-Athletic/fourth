@@ -51,3 +51,10 @@ Never commit keys. `.env*` files are git-ignored except `.env.example`.
   with status `in` are confirmed; the rest are the bench. Backfill needs no extra code.
 - Public previews for links (`group_preview`, `game_preview`) expose only what a WhatsApp link card needs.
 - Game pages listen to Supabase Realtime and refresh when anyone answers.
+- Reminders: `pg_cron` runs `private.cron_tick()` every 10 minutes. It posts next week's copy of weekly
+  games, then calls `POST /api/cron/tick` with a single-use token (no shared secret to manage). The app
+  sends due reminders (`src/lib/reminders.ts` has the rules) by web push, and by email when
+  `RESEND_API_KEY` and `EMAIL_FROM` are set. `notifications_sent` makes every send happen once.
+  For production, set the site URL once in SQL:
+  `insert into private.app_config values ('site_url', 'https://<your-domain>') on conflict (key) do update set value = excluded.value;`
+- Web push keys are generated on first use and kept in `private.app_config`.

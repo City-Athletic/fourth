@@ -57,6 +57,10 @@ export function NewGameForm({ groupId, clubs, today, defaults }: { groupId: stri
         <input name="organizer_in" type="checkbox" defaultChecked className="h-5 w-5 accent-[var(--accent)]" />
         I&apos;m playing too
       </label>
+      <label className="flex min-h-11 items-center gap-3 text-[17px]">
+        <input name="repeats_weekly" type="checkbox" className="h-5 w-5 accent-[var(--accent)]" />
+        Repeat every week
+      </label>
       <ErrorNote message={state?.error} />
       <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Creating…" : "Create game"}

@@ -3,6 +3,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { afterRespond, announceGame } from "@/lib/game-events";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_TZ, zonedTimeToUtc } from "@/lib/time";
@@ -29,7 +31,13 @@ async function finishNext(supabase: Awaited<ReturnType<typeof createClient>>, ne
   const next = safeNext(nextRaw);
   const gameIn = next.match(/^\/games\/([0-9a-f-]{36})\/in$/);
   if (gameIn) {
-    await supabase.rpc("respond_to_game", { p_game: gameIn[1], p_status: "in" });
+    const { data: auth } = await supabase.auth.getUser();
+    const { data: before } = await supabase.from("game_roster").select("user_id").eq("game_id", gameIn[1]).eq("confirmed", true);
+    const { error } = await supabase.rpc("respond_to_game", { p_game: gameIn[1], p_status: "in" });
+    if (!error) {
+      const ids = (before ?? []).map((r) => r.user_id as string);
+      after(() => afterRespond(gameIn[1], ids, auth.user?.id ?? ""));
+    }
     return `/games/${gameIn[1]}`;
   }
   const groupJoin = next.match(/^\/g\/([A-Za-z0-9]+)\/join$/);
@@ -132,15 +140,21 @@ export async function createGame(_: ActionState, form: FormData): Promise<Action
     p_price_cents: form.get("price") ? Math.round(Number(form.get("price")) * 100) : null,
     p_notes: String(form.get("notes") ?? "").trim() || null,
     p_organizer_in: form.get("organizer_in") === "on",
+    p_repeats_weekly: form.get("repeats_weekly") === "on",
   });
   if (error) return { error: friendly(error) };
+  after(() => announceGame(data.id));
   redirect(`/games/${data.id}?new=1`);
 }
 
 export async function respond(gameId: string, status: "in" | "out"): Promise<ActionState> {
   const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  const { data: before } = await supabase.from("game_roster").select("user_id").eq("game_id", gameId).eq("confirmed", true);
   const { error } = await supabase.rpc("respond_to_game", { p_game: gameId, p_status: status });
   if (error) return { error: friendly(error) };
+  const beforeIds = (before ?? []).map((r) => r.user_id as string);
+  after(() => afterRespond(gameId, beforeIds, auth.user?.id ?? ""));
   revalidatePath(`/games/${gameId}`);
   return { ok: status };
 }
@@ -163,4 +177,42 @@ export async function cancelGame(gameId: string) {
   const { error } = await supabase.rpc("update_game", { p_game: gameId, p_status: "cancelled" });
   if (error) throw new Error(friendly(error));
   revalidatePath(`/games/${gameId}`);
+}
+
+export async function setPaid(gameId: string, userId: string, paid: boolean) {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_paid", { p_game: gameId, p_user: userId, p_paid: paid });
+  if (error) throw new Error(friendly(error));
+  revalidatePath(`/games/${gameId}`);
+}
+
+export async function repeatGame(gameId: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("repeat_game", { p_game: gameId });
+  if (error) throw new Error(friendly(error));
+  after(() => announceGame(data as string));
+  redirect(`/games/${data}?new=1`);
+}
+
+export async function setRepeatWeekly(gameId: string, on: boolean) {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_game", { p_game: gameId, p_repeats_weekly: on });
+  if (error) throw new Error(friendly(error));
+  revalidatePath(`/games/${gameId}`);
+}
+
+export async function removeMember(groupId: string, userId: string) {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_member", { p_group: groupId, p_user: userId });
+  if (error) throw new Error(friendly(error));
+  revalidatePath(`/groups/${groupId}`);
+}
+
+export async function savePayNote(_: ActionState, form: FormData): Promise<ActionState> {
+  const groupId = String(form.get("group_id"));
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_group_pay_note", { p_group: groupId, p_note: String(form.get("pay_note") ?? "").slice(0, 80) });
+  if (error) return { error: friendly(error) };
+  revalidatePath(`/groups/${groupId}`);
+  return { ok: "Saved." };
 }

@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { removeMember } from "@/app/actions";
+import { PayNoteForm } from "@/components/forms";
+import { PushToggle } from "@/components/push";
 import { ShareLink } from "@/components/share";
 import { ButtonLink, Card, PageTitle } from "@/components/ui";
 import { getUser } from "@/lib/supabase/server";
@@ -12,7 +15,7 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
 
   const { data: group } = await supabase
     .from("groups")
-    .select("id, name, invite_code, level_min, level_max, default_price_cents, clubs(name)")
+    .select("id, name, owner_id, pay_note, invite_code, level_min, level_max, default_price_cents, clubs(name)")
     .eq("id", id)
     .single();
   if (!group) notFound();
@@ -64,6 +67,10 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
         })}
       </div>
 
+      <div className="mt-6">
+        <PushToggle />
+      </div>
+
       <h2 className="mt-10 mb-3 text-[13px] uppercase tracking-[0.12em] text-muted">Invite people</h2>
       <Card>
         <p className="mb-4 text-[15px] text-muted">
@@ -81,11 +88,32 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
           return (
             <li key={p.id} className="flex min-h-11 items-center justify-between px-5 py-3">
               <span className="text-[17px]">{p.display_name || "Unnamed player"}</span>
-              {m.role === "organizer" && <span className="text-[13px] text-muted">Organizer</span>}
+              {m.role === "organizer" ? (
+                <span className="text-[13px] text-muted">Organizer</span>
+              ) : (
+                isOrganizer &&
+                p.id !== group.owner_id && (
+                  <details className="text-right">
+                    <summary className="cursor-pointer list-none text-[13px] text-muted underline-offset-4 hover:underline">Remove</summary>
+                    <form action={removeMember.bind(null, id, p.id)} className="mt-1">
+                      <button className="min-h-11 text-[15px] text-signal">Remove {p.display_name || "this player"}?</button>
+                    </form>
+                  </details>
+                )
+              )}
             </li>
           );
         })}
       </ul>
+
+      {isOrganizer && (
+        <>
+          <h2 className="mt-10 mb-3 text-[13px] uppercase tracking-[0.12em] text-muted">How people pay you</h2>
+          <Card>
+            <PayNoteForm groupId={id} current={group.pay_note ?? ""} />
+          </Card>
+        </>
+      )}
     </>
   );
 }
